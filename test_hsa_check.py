@@ -7,6 +7,7 @@ import pytest
 import tempfile
 import os
 from pathlib import Path
+from unittest.mock import patch, MagicMock
 from hsa_check import (
     EligibilityChecker, 
     HistoryDB, 
@@ -104,7 +105,6 @@ class TestEligibilityChecker:
     
     def test_timestamp_format(self, checker):
         result = checker.check("doctor visit")
-        # Should be valid ISO format
         from datetime import datetime
         datetime.fromisoformat(result.timestamp)
 
@@ -146,7 +146,6 @@ class TestHistoryDB:
         
         history = db.get_all(limit=10)
         assert len(history) == 3
-        # Should be in reverse chronological order
         assert history[0].expense == "dental cleaning"
         assert history[1].expense == "vitamins"
         assert history[2].expense == "doctor visit"
@@ -189,8 +188,8 @@ class TestExpenseCheck:
         )
         assert check.expense == "test"
         assert check.eligible is True
-        assert check.ai_enhanced is False  # default
-        assert check.ai_response == ""  # default
+        assert check.ai_enhanced is False
+        assert check.ai_response == ""
     
     def test_ai_fields(self):
         check = ExpenseCheck(
@@ -280,6 +279,64 @@ class TestFormatResult:
         assert "UNCERTAIN" in output
 
 
+class TestAIClient:
+    """Tests for the AI client with mocking."""
+    
+    def test_init_defaults(self):
+        client = AIClient()
+        assert client.base_url == "http://localhost:11434"
+        assert client.model == "llama3.2"
+        assert client.api_url == "http://localhost:11434/api/generate"
+    
+    def test_init_custom(self):
+        client = AIClient(base_url="http://custom:8080", model="mistral")
+        assert client.base_url == "http://custom:8080"
+        assert client.model == "mistral"
+        assert client.api_url == "http://custom:8080/api/generate"
+    
+    @patch('hsa_check.requests.get')
+    def test_is_available_true(self, mock_get):
+        mock_get.return_value.status_code = 200
+        client = AIClient()
+        assert client.is_available() is True
+        mock_get.assert_called_once_with("http://localhost:11434/api/tags", timeout=5)
+    
+    @patch('hsa_check.requests.get')
+    def test_is_available_false(self, mock_get):
+        from requests.exceptions import RequestException
+        mock_get.side_effect = RequestException("Connection refused")
+        client = AIClient()
+        assert client.is_available() is False
+    
+    @patch('hsa_check.requests.post')
+    def test_query_success(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"response": "AI analysis result"}
+        mock_response.raise_for_status.return_value = None
+        mock_post.return_value = mock_response
+        
+        client = AIClient()
+        result = client.query("test prompt")
+        
+        assert result == "AI analysis result"
+        mock_post.assert_called_once()
+        args, kwargs = mock_post.call_args
+        assert args[0] == "http://localhost:11434/api/generate"
+        assert kwargs["json"]["model"] == "llama3.2"
+        assert kwargs["json"]["prompt"] == "test prompt"
+        assert kwargs["json"]["stream"] is False
+    
+    @patch('hsa_check.requests.post')
+    def test_query_failure(self, mock_post):
+        from requests.exceptions import RequestException
+        mock_post.side_effect = RequestException("Connection error")
+        
+        client = AIClient()
+        result = client.query("test prompt")
+        
+        assert result is None
+
+
 # Integration test for the main module
 class TestIntegration:
     """Integration tests using the CLI."""
@@ -287,7 +344,6 @@ class TestIntegration:
     def _run_cli(self, *args):
         import subprocess
         import sys
-        # Use the venv Python directly to ensure the module is importable
         return subprocess.run([sys.executable, "-m", "hsa_check", *args],
                             capture_output=True, text=True)
     
@@ -316,11 +372,9 @@ class TestIntegration:
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
             db_path = f.name
         try:
-            # Add some entries
             self._run_cli("doctor visit", "--db", db_path)
             self._run_cli("vitamins", "--db", db_path)
             
-            # Check history
             result = self._run_cli("--history", "--db", db_path)
             assert result.returncode == 0
             assert "doctor visit" in result.stdout

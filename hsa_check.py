@@ -8,17 +8,19 @@ citation, and saves history. Features a configurable OpenAI-compatible
 endpoint (default: Ollama) for custom expense queries.
 
 Copyright (c) 2026 Asdale Dynamics, LLC
+
+For educational purposes only. Not tax advice or medical advice. 
+Consult a qualified tax professional for your specific situation.
 """
 
 import argparse
-import json
 import os
 import sys
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Dict, Any, List
-from dataclasses import dataclass, asdict
+from typing import Optional, Dict, List
+from dataclasses import dataclass
 import requests
 from requests.exceptions import RequestException
 
@@ -289,6 +291,11 @@ def format_result(check: ExpenseCheck, ai_response: Optional[str] = None) -> str
 
 
 def main():
+    # Display educational disclaimer
+    print("HSA/FSA Eligible Expense Checker")
+    print("Education purposes only - not tax or medical advice")
+    print("See IRS Publication 502 for official guidance\n")
+    
     parser = argparse.ArgumentParser(
         description="Check HSA/FSA expense eligibility against IRS Pub 502",
         formatter_class=argparse.RawDescriptionHelpFormatter,
